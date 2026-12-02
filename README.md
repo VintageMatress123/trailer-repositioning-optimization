@@ -3,7 +3,9 @@
 **A mixed-integer optimization model that plans a week of empty-trailer moves for a freight network and cuts total cost by 40% against a dispatcher-style rule.**
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![Tests](https://github.com/VintageMatress123/trailer-repositioning-optimization/actions/workflows/tests.yml/badge.svg)
 ![Gurobi](https://img.shields.io/badge/Gurobi-13.0-EE3524)
+![HiGHS](https://img.shields.io/badge/HiGHS-open%20source-2E7D32)
 ![pandas](https://img.shields.io/badge/pandas-data-150458?logo=pandas&logoColor=white)
 ![Jupyter](https://img.shields.io/badge/Jupyter-notebooks-F37626?logo=jupyter&logoColor=white)
 
@@ -21,7 +23,7 @@ Team project for MGSC 404 (Foundations of Decision Analytics), McGill University
 | Shipments ready on time | 168 / 168 | 164 / 168 | 4 late, 6 h total |
 | Empty moves / tractor shifts | 76 / 76 | 100 / 78 | 22 two-move shifts |
 
-Solved to proven optimality (gap 0) over 138,930 candidate tours: **377,133 variables, 182,669 constraints, under 5 seconds** in Gurobi. An independent checker rebuilt the plan from scratch and reproduced the total to the cent.
+Solved to proven optimality (gap 0) over 138,930 candidate tours: **377,133 variables, 182,669 constraints, under 5 seconds** in Gurobi. The free, open-source HiGHS solver reaches the same $165,704.78 optimum in about 30 seconds, so anyone can reproduce the result without a licence. An independent checker rebuilt the plan from scratch and reproduced the total to the cent.
 
 <p align="center"><img src="docs/assets/cost_comparison.png" width="780" alt="Weekly cost by component, baseline vs model"></p>
 <p align="center"><img src="docs/assets/cost_bridge.png" width="780" alt="Cost bridge from baseline to model"></p>
@@ -59,6 +61,8 @@ The key design choice is to **put time in the parameters and choices in the vari
 - no big-M constraints anywhere, so the LP relaxation is tight;
 - Gurobi's root relaxation was already integral: 1 branch-and-bound node, gap 0;
 - lateness is not a variable, it is a property of the option chosen.
+
+The tight relaxation is also what makes a free solver practical. `repositioning/lp.py` lets the same model code run on HiGHS. It solves the LP relaxation first, and when every binary comes out 0 or 1, as it does here, that solution is optimal for the integer model as well, so no branching is needed.
 
 ## The model
 
@@ -99,6 +103,8 @@ A separate checker notebook reads only the raw workbook and the exported plan, s
 - 16 extra trailers parked in one yard with the excess "paid": **rejected**, capacity is hard
 - a trailer hooked at a yard where it is not: **rejected**
 
+Every push re-runs these checks in GitHub Actions: the baseline is rebuilt and must cost $277,778.62, both saved plans must pass the checker, the 10 broken plans must get their expected verdicts, and both files are re-solved from scratch with HiGHS and checked again.
+
 ## What-if analysis
 
 A MIP has no shadow prices, so sensitivity was measured by changing one input, re-solving, and pricing each new plan at the real rates.
@@ -125,24 +131,43 @@ The plan is stable around the current rates, and near-perfect service costs only
 
 ```
 .
-├── 01_model.ipynb        data → candidate tours → Gurobi model → plan, penalty analysis, baseline
-├── 02_checker.ipynb      independent feasibility checker and 10 broken-plan tests
-├── data/                 project2_main.xlsx, project2_simplified.xlsx
-├── results/              plan and baseline Excel files are written here
+├── repositioning/          the code, as a Python package
+│   ├── data.py             Module 1: read the workbook, timelines on one clock
+│   ├── tours.py            Module 2: build and price every legal tractor day
+│   ├── model.py            Module 3: the MILP, solve, export the plan (Gurobi or HiGHS)
+│   ├── lp.py               HiGHS adapter: the slice of gurobipy the model uses
+│   ├── baseline.py         the nearest-empty rule, no solver
+│   ├── checker.py          independent checker; imports nothing from the modules above
+│   └── checker_tests.py    the 10 broken-plan tests
+├── 01_model.ipynb          runs the modules step by step, with the team's Gurobi outputs saved
+├── 02_checker.ipynb        runs the checker and the broken-plan tests
+├── tests/                  pytest suite (run in CI)
+├── data/                   project2_main.xlsx, project2_simplified.xlsx
+├── results/                plan_main.xlsx and plan_simplified.xlsx (optimal plans, solved with HiGHS)
 └── docs/
-    ├── report.pdf        full formulation, results and appendices
-    ├── presentation.pdf  slide deck
-    └── assets/           README charts
+    ├── report.pdf          full formulation, results and appendices
+    ├── presentation.pdf    slide deck
+    └── assets/             README charts
 ```
 
 ## Run it
 
 ```bash
 pip install -r requirements.txt
-jupyter notebook 01_model.ipynb      # then 02_checker.ipynb
+
+# solve the main file with the free HiGHS solver (about 3 minutes: 2 to build the tours, 30 s to solve)
+python -m repositioning.model data/project2_main.xlsx results/plan_main.xlsx --solver highs
+
+# check any plan independently, and compare with the rule-based baseline
+python -m repositioning.checker data/project2_main.xlsx results/plan_main.xlsx
+python -m repositioning.baseline data/project2_main.xlsx results/baseline_main.xlsx
+
+pytest                                   # the same checks CI runs
 ```
 
-Gurobi needs a full licence (free for students through the Gurobi academic program): the pip licence is limited to 2,000 variables and this model has 377,133. Building the candidate tours takes about two minutes; the solve takes seconds. The notebooks are saved with their outputs, so the results can be read without running anything.
+With a Gurobi licence (free for students through the Gurobi academic program), drop `--solver highs` or set `SOLVER = "gurobi"` in `01_model.ipynb`. The pip licence alone is limited to 2,000 variables. Penalty what-ifs take `--excess-mult` and `--late-mult`. The notebooks are saved with the team's Gurobi outputs, so the results can be read without running anything.
+
+When several plans tie at the optimum, the two solvers can return different ones. Both reach $165,704.78 with 100 moves and 6 late hours; HiGHS spreads those late hours over a slightly different set of shipments.
 
 ## Team
 
