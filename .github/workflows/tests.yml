@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - name: Baseline, checker and broken-plan tests
+        run: pytest -q
+      - name: Re-solve both files from scratch with HiGHS and check the plans
+        run: |
+          python -m repositioning.model data/project2_simplified.xlsx results/ci_simplified.xlsx --solver highs
+          python -m repositioning.checker data/project2_simplified.xlsx results/ci_simplified.xlsx
+          python -m repositioning.model data/project2_main.xlsx results/ci_main.xlsx --solver highs
+          python -m repositioning.checker data/project2_main.xlsx results/ci_main.xlsx
+      - name: The optimum must match the published result to the cent
+        run: |
+          python -c "import pandas as pd; s = pd.read_excel('results/ci_main.xlsx', 'summary', index_col=0)['value']; t = float(s['total_cost']); print(t); assert abs(t - 165704.78) < 0.01"

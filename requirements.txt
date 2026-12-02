@@ -1,5 +1,6 @@
 pandas>=2.0
 numpy>=1.24
 openpyxl>=3.1
-gurobipy>=12.0
+highspy>=1.7        # free solver, used with --solver highs
+gurobipy>=12.0      # optional: needs a full licence for the main file
 jupyter
